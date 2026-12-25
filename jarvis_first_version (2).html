@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARVIS - 개인 비서</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% 35%,#123b62 0,#071827 42%,#020810 100%);color:#d9f5ff;font-family:system-ui,-apple-system,sans-serif;display:flex;justify-content:center;align-items:center;padding:20px}
+main{width:min(680px,100%);text-align:center}
+h1{letter-spacing:.28em;font-weight:500;color:#9deaff;margin:8px 0}
+.sub{color:#83b8d0;font-size:14px}
+.arc{width:190px;height:190px;border:2px solid #42d9ff;border-radius:50%;margin:28px auto;display:grid;place-items:center;box-shadow:0 0 22px #1aa9e8, inset 0 0 25px #1aa9e855;position:relative}
+.arc:before,.arc:after{content:"";position:absolute;border:1px solid #48bfff88;border-radius:50%}
+.arc:before{inset:12px}.arc:after{inset:27px}
+.core{font-size:44px;color:#b8f4ff;text-shadow:0 0 16px #40dfff}
+#status{min-height:28px;color:#9eeaff;margin:12px}
+button{border:1px solid #4bdcff;background:#0a3450;color:#dffaff;border-radius:24px;padding:12px 20px;font-size:16px;margin:6px;cursor:pointer}
+button:active{background:#17658a}
+.panel{background:#061725cc;border:1px solid #1e6686;border-radius:16px;padding:16px;margin-top:18px;text-align:left}
+#log{min-height:90px;max-height:180px;overflow:auto;white-space:pre-wrap;line-height:1.6;color:#c7eaf6}
+.small{font-size:12px;color:#8cb5c8;line-height:1.6}
+</style>
+</head>
+<body>
+<main>
+  <div class="sub">PERSONAL AI ASSISTANT</div>
+  <h1>J.A.R.V.I.S.</h1>
+  <div class="arc"><div class="core">◈</div></div>
+  <div id="status">시작 버튼을 눌러 자비스를 켜 주세요.</div>
+  <button id="start">자비스 시작</button>
+  <button id="stop">듣기 중지</button>
+  <div class="panel">
+    <strong>대화 기록</strong>
+    <div id="log">자비스: 준비되면 "자비스"라고 불러 주세요.</div>
+  </div>
+  <p class="small">
+    사용 방법: 시작 버튼 → "자비스"라고 말하기 → 질문하기.<br>
+    처음 버전은 날짜·시간·간단한 안내에 답하는 시험용 비서입니다.
+    인터넷 검색이나 ChatGPT 수준의 자유로운 대화, 기기 조작은 아직 지원하지 않습니다.
+    음성 인식은 Chrome 및 태블릿 설정에 따라 작동하지 않을 수 있습니다.
+  </p>
+</main>
+<script>
+const statusEl=document.getElementById('status');
+const logEl=document.getElementById('log');
+const startBtn=document.getElementById('start');
+const stopBtn=document.getElementById('stop');
+const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+let recognition=null, active=false, waitingForCommand=false, restarting=false;
+
+function addLog(who,msg){logEl.textContent += "\n"+who+": "+msg;logEl.scrollTop=logEl.scrollHeight;}
+function speak(text){
+  if(!('speechSynthesis' in window)){addLog('자비스',text);return;}
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text);
+  u.lang='ko-KR'; u.rate=0.95; u.pitch=0.85;
+  const voices=speechSynthesis.getVoices();
+  const ko=voices.find(v=>v.lang&&v.lang.toLowerCase().startsWith('ko'));
+  if(ko)u.voice=ko;
+  u.onend=()=>{if(active)statusEl.textContent='자비스 대기 중 — "자비스"라고 불러 주세요.';};
+  speechSynthesis.speak(u);
+  addLog('자비스',text);
+}
+function answer(raw){
+  const q=raw.replace(/\s+/g,' ').trim();
+  const t=q.toLowerCase();
+  let a;
+  if(/안녕|반가워|하이/.test(t)) a='안녕하세요. 무엇을 도와드릴까요?';
+  else if(/몇 시|시간/.test(t)) a='현재 시간은 '+new Intl.DateTimeFormat('ko-KR',{hour:'numeric',minute:'2-digit'}).format(new Date())+'입니다.';
+  else if(/날짜|며칠|오늘/.test(t)) a='오늘은 '+new Intl.DateTimeFormat('ko-KR',{year:'numeric',month:'long',day:'numeric',weekday:'long'}).format(new Date())+'입니다.';
+  else if(/이름/.test(t)) a='저는 자비스입니다. 아직 배우는 중인 첫 번째 시험 버전입니다.';
+  else if(/도움말|뭐 할 수|기능/.test(t)) a='현재는 인사, 날짜와 시간 안내, 기본 사용법 안내를 할 수 있습니다. 더 똑똑한 대화 기능은 다음 단계에서 추가할 수 있습니다.';
+  else if(/고마워|감사/.test(t)) a='천만에요. 더 필요한 것이 있으면 말씀해 주세요.';
+  else a='아직 그 질문에는 답할 수 없어요. 지금은 인사, 날짜, 시간 질문부터 할 수 있습니다.';
+  speak(a);
+}
+function makeRecognition(){
+  if(!SpeechRecognition){statusEl.textContent='이 Chrome에서는 음성 인식을 지원하지 않을 수 있어요. 주소창 옆 사이트 설정과 Chrome 업데이트를 확인해 주세요.';return null;}
+  const r=new SpeechRecognition();
+  r.lang='ko-KR';r.continuous=true;r.interimResults=false;
+  r.onresult=(event)=>{
+    for(let i=event.resultIndex;i<event.results.length;i++){
+      if(!event.results[i].isFinal)continue;
+      const said=event.results[i][0].transcript.trim();
+      if(!said)continue;
+      if(!waitingForCommand && said.replace(/[.!?]/g,'').includes('자비스')){
+        waitingForCommand=true;
+        addLog('나','자비스');
+        statusEl.textContent='네, 듣고 있습니다. 질문해 주세요.';
+        speak('네, 말씀하세요.');
+        setTimeout(()=>{if(active)statusEl.textContent='질문을 기다리는 중입니다.';},900);
+      }else if(waitingForCommand){
+        addLog('나',said);
+        waitingForCommand=false;
+        answer(said);
+      }
+    }
+  };
+  r.onerror=(e)=>{
+    if(e.error==='not-allowed'||e.error==='service-not-allowed'){
+      statusEl.textContent='마이크 권한이 필요합니다. Chrome 사이트 설정에서 마이크를 허용해 주세요.';
+      active=false;
+    } else if(e.error!=='no-speech'){
+      statusEl.textContent='음성 인식이 잠시 멈췄습니다. 시작 버튼을 다시 눌러 주세요.';
+    }
+  };
+  r.onend=()=>{
+    if(active&&!restarting){
+      restarting=true;
+      setTimeout(()=>{restarting=false;if(active){try{r.start();}catch(e){}}},700);
+    }
+  };
+  return r;
+}
+startBtn.onclick=()=>{
+  if(!SpeechRecognition){statusEl.textContent='음성 인식 기능을 사용할 수 없는 브라우저입니다.';return;}
+  if(active)return;
+  active=true;waitingForCommand=false;
+  recognition=makeRecognition();
+  if(!recognition){active=false;return;}
+  try{recognition.start();statusEl.textContent='자비스 대기 중 — "자비스"라고 불러 주세요.';addLog('자비스','음성 대기를 시작했습니다.');}
+  catch(e){active=false;statusEl.textContent='시작할 수 없습니다. 페이지를 새로고침하고 다시 시도해 주세요.';}
+};
+stopBtn.onclick=()=>{
+  active=false;waitingForCommand=false;
+  if(recognition){try{recognition.stop();}catch(e){}}
+  speechSynthesis.cancel();
+  statusEl.textContent='듣기를 중지했습니다.';
+};
+</script>
+</body>
+</html>
